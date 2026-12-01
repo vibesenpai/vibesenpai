@@ -67,7 +67,7 @@ const PANE = {
   props: { title: 'vibesenpai', isFocused: true, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
 } as const
 
-type Calls = { preview?: unknown; sent?: PaneSent[]; argv: string[][]; filled: string[]; draft?: string; refuse?: 'dialog' | 'no_composer'; copied?: string; copyFails?: boolean; noOpener?: boolean; mtime?: number; rateLimits?: { kind: string; percentUsed: number }[]; excerpt?: unknown }
+type Calls = { preview?: unknown; sent?: PaneSent[]; argv: string[][]; filled: string[]; draft?: string; refuse?: 'dialog' | 'no_composer'; copied?: string; copyFails?: boolean; noOpener?: boolean; mtime?: number; rateLimits?: { kind: string; percentUsed: number }[]; excerpt?: unknown; store?: Record<string, unknown> }
 
 /** Run `/vibesenpai:insights`; the kit fills the fields a typed command carries. */
 const insights = ($: Parameters<TestBody>[0]) => $.command.run({ command: 'vibesenpai:insights' } as never)
@@ -76,8 +76,12 @@ const insights = ($: Parameters<TestBody>[0]) => $.command.run({ command: 'vibes
 function engine(on: Parameters<TestBody>[1], data: PaneData | null, calls: Calls, isPlaced = true, termProgram?: string): void {
   on('env.get', (_, e) => ({ value: (e as { name: string }).name === 'TERM_PROGRAM' ? termProgram : undefined }))
   on('ui.open', () => ({ value: isPlaced ? { isPlaced: true as const } : { isPlaced: false as const, reason: 'no room' } }))
-  on('store.get', () => ({ value: '2026-10-10T00:00:00.000Z' }))
-  on('store.set', () => ({ value: undefined }))
+  // With calls.store, a real store that starts empty; otherwise one that last saw us in the past.
+  on('store.get', (_, e) => ({ value: calls.store ? calls.store[(e as { key: string }).key] : '2026-10-10T00:00:00.000Z' }))
+  on('store.set', (_, e) => {
+    if (calls.store) calls.store[(e as { key: string }).key] = (e as { value: unknown }).value
+    return { value: undefined }
+  })
   on('fs.stat', () => ({ value: { kind: 'file', size: 1, mtimeMs: calls.mtime ?? 1, isLink: false } }))
   on('prompt.read', () => ({ value: { text: calls.draft ?? '', cursor: 0 } }))
   on('prompt.fill', (_, e) => {
@@ -974,5 +978,27 @@ test('Turn on… on the card opens the preview first, with Turn on ready; nothin
   expect(calls.argv.some((a) => a.includes('--yes')), 'the preview is shown before any yes').toBe(false)
   await ui.press({ key: 'reads-turn-on' })
   expect(calls.argv.some((a) => a.includes('--yes'))).toBe(true)
+  await ui.unmount()
+})
+
+test('the first recorded fix asks for a star once, and only once', async ($, on) => {
+  const clock = mock.clock(on)
+  const kept: Record<string, unknown> = {}
+  const calls: Calls = { argv: [], filled: [], store: kept }
+  on('prompt.submit', (_, e) => ({ text: (e as { text: string }).text }) as never)
+  on('turn.complete', () => ({ text: '' }) as never)
+  engine(on, { ...DATA, fixes: [{ ...(DATA.fixes ?? [])[0]!, applied: { at: new Date().toISOString(), sessionId: 's' }, inEffect: true }] }, calls)
+  await insights($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const sendFix = async (): Promise<void> => {
+    await $.prompt.submit({ text: 'Add this line to .claude/rules/vibesenpai.md …\n(vibesenpai fix 16ae85)' } as never)
+    await ($ as never as { turn: { complete: (e: object) => Promise<unknown> } }).turn.complete({ answer: 'Added the line.' })
+    await clock.advance(5_000)
+  }
+  await sendFix()
+  expect(await ui.find({ type: 'Text', text: /A ★ helps others find vibesenpai/ })).toBeDefined()
+  expect(kept['star-asked']).toBeDefined()
+  await sendFix()
+  expect(await ui.find({ type: 'Text', text: /A ★ helps others find vibesenpai/ })).toBeUndefined()
   await ui.unmount()
 })

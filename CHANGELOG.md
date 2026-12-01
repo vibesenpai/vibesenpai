@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-01
+
+### Added
+
+- **One line asking for a star, once.** Right after your first fix is recorded as applied, the pane
+  adds a line under it saying a star helps others find vibesenpai. It never shows again.
+- The README shows the awesome-claude-code-mods catalogue badges.
+
 ## [0.1.2] - 2026-11-25
 
 ### Fixed

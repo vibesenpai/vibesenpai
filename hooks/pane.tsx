@@ -100,6 +100,8 @@ const FIX_SENT = /\(vibesenpai fix [0-9a-f]{6}/
 /** Long enough for the transcript to hold the whole turn before the history pass reads it. */
 const RECORD_DELAY_MS = 3_000
 const RECORDING = 'Recording the fix you applied…'
+const STAR_ASKED = 'star-asked'
+const STAR_LINE = 'Found something real? A ★ helps others find vibesenpai: github.com/vibesenpai/vibesenpai'
 
 /** Records an applied fix now rather than at the next history pass, and says how it went in the note bar. */
 async function recordApplied($: EngineInterface): Promise<void> {
@@ -109,10 +111,14 @@ async function recordApplied($: EngineInterface): Promise<void> {
     const data = (await read($, snapshot)) as PaneData | null
     const recent = (data?.fixes ?? []).filter((f) => f.applied !== undefined && Date.now() - Date.parse(f.applied.at) < 15 * 60_000)
     const n = recent.length
+    const ok = r.exitCode === 0 && n > 0
+    // One star ask, ever, right after the first fix is recorded: the moment vibesenpai has done something.
+    const star = ok && (await $.store.get(STAR_ASKED)) === undefined
+    if (star) await $.store.set(STAR_ASKED, new Date().toISOString())
     await update($, note, () =>
-      r.exitCode !== 0 || n === 0
+      !ok
         ? 'The fix is not recorded yet. ↻ checks again.'
-        : `✓ ${n === 1 ? 'Fix' : `${n} fixes`} recorded as applied.${recent.some((f) => f.inEffect === false) ? ' Rules take effect in your next session, or after /compact.' : ''}`)
+        : `✓ ${n === 1 ? 'Fix' : `${n} fixes`} recorded as applied.${recent.some((f) => f.inEffect === false) ? ' Rules take effect in your next session, or after /compact.' : ''}${star ? `\n${STAR_LINE}` : ''}`)
   } finally {
     await update($, busy, () => false)
   }
